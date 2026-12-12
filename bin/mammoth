@@ -34,5 +34,12 @@ parser.add_argument("--style-map", {
     help: "File containg a style map."
 });
 
+parser.add_argument("--toc", {
+    action: "store_const",
+    const: true,
+    default: false,
+    help: "Insert a hierarchical table of contents for h1-h6 headings."
+});
+
 
 main(parser.parse_args());

@@ -35,6 +35,8 @@ interface Options {
     idPrefix?: string;
     externalFileAccess?: boolean;
     transformDocument?: (element: any) => any;
+    toc?: boolean;
+    recognizeSemanticHeadings?: boolean;
 }
 
 interface ImageConverter {
@@ -43,6 +45,8 @@ interface ImageConverter {
 
 interface Image {
     contentType: string;
+    width?: number | null;
+    height?: number | null;
     readAsArrayBuffer: () => Promise<ArrayBuffer>;
     readAsBase64String: () => Promise<string>;
     readAsBuffer: () => Promise<Buffer>;
@@ -56,6 +60,9 @@ interface ImageRead {
 
 interface ImageAttributes {
     src: string;
+    alt?: string;
+    width?: string | number;
+    height?: string | number;
 }
 
 interface Images {

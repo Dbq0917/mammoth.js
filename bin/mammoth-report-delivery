@@ -1,0 +1,161 @@
+#!/usr/bin/env node
+
+var fs = require("fs");
+var path = require("path");
+
+var mammoth = require("../lib");
+var reportDelivery = require("../lib/report-delivery");
+var reportHtml = require("../lib/report-html");
+
+main().catch(function(error) {
+    process.stderr.write("Fatal " + (error && error.stack ? error.stack : error) + "\n");
+    process.exit(2);
+});
+
+function main() {
+    var args = parseArgs(process.argv.slice(2));
+    if (args.help) {
+        process.stdout.write([
+            "Usage: mammoth-report-delivery <document.docx> --output-dir <dir> [options]",
+            "",
+            "Converts a DOCX to a standalone HTML report with a hierarchical TOC,",
+            "external images with width/height attributes, and ZIP packages containing",
+            "at most 20 files each.",
+            "",
+            "Options:",
+            "  --output-dir <dir>        Output directory (required)",
+            "  --title <title>           HTML title (defaults to DOCX file name)",
+            "  --style-map <file>        Custom Mammoth style map",
+            "  --root-name <name>        Common folder name inside ZIP packages",
+            "  --max-files <number>      Maximum files per package (default: 20)",
+            "  --no-toc                  Do not insert a generated table of contents",
+            "  -h, --help                Show this help",
+            ""
+        ].join("\n"));
+        return Promise.resolve();
+    }
+
+    if (!args.docxPath) {
+        throw new Error("DOCX path is required");
+    }
+    if (!args.outputDir) {
+        throw new Error("--output-dir is required");
+    }
+    if (!fs.existsSync(args.docxPath)) {
+        throw new Error("DOCX file does not exist: " + args.docxPath);
+    }
+
+    var outputDir = path.resolve(args.outputDir);
+    var rootName = args.rootName || path.basename(args.docxPath, ".docx") + "-report";
+    var stagingRoot = path.join(outputDir, "staging", rootName);
+    var assetsDir = path.join(stagingRoot, "assets");
+    fs.mkdirSync(assetsDir, {recursive: true});
+
+    var styleMap = args.styleMap ? fs.readFileSync(args.styleMap, "utf8") : null;
+    var imageFiles = [];
+    var imageIndex = 0;
+    var convertImage = mammoth.images.imgElement(function(element) {
+        imageIndex += 1;
+        var extension = mammoth.images.imageFilenameExtension(element) || "png";
+        var filename = "image-" + pad(imageIndex, 3) + "." + extension;
+        var archivePath = "assets/" + filename;
+        var targetPath = path.join(stagingRoot, archivePath);
+
+        return element.readAsBuffer().then(function(buffer) {
+            fs.writeFileSync(targetPath, buffer);
+            imageFiles.push({sourcePath: targetPath, archivePath: archivePath});
+            return {src: archivePath};
+        });
+    });
+
+    var options = {
+        styleMap: styleMap || [],
+        toc: !args.noToc,
+        convertImage: convertImage
+    };
+
+    return mammoth.convertToHtml({path: args.docxPath}, options).then(function(result) {
+        result.messages.forEach(function(message) {
+            process.stderr.write(message.message + "\n");
+        });
+
+        var title = args.title || path.basename(args.docxPath, ".docx");
+        var html = reportHtml.wrapReportHtml(title, result.value);
+        var htmlPath = path.join(stagingRoot, "index.html");
+        fs.writeFileSync(htmlPath, html, "utf8");
+
+        return reportDelivery.createDeliveryPackages({
+            outputDir: path.join(outputDir, "packages"),
+            rootName: rootName,
+            packagePrefix: rootName + "-package",
+            maxFilesPerPackage: args.maxFiles,
+            files: [{sourcePath: htmlPath, archivePath: "index.html"}].concat(imageFiles)
+        });
+    }).then(function(delivery) {
+        var summary = {
+            docx: path.resolve(args.docxPath),
+            html: path.join(stagingRoot, "index.html"),
+            htmlBytes: fs.statSync(path.join(stagingRoot, "index.html")).size,
+            imageCount: imageFiles.length,
+            packageCount: delivery.packageCount,
+            packages: delivery.packages.map(function(packageInfo) {
+                return {
+                    name: packageInfo.name,
+                    path: packageInfo.path,
+                    bytes: packageInfo.bytes,
+                    fileCount: packageInfo.fileCount
+                };
+            }),
+            manifest: delivery.manifestPath
+        };
+        fs.writeFileSync(path.join(outputDir, "delivery-result.json"), JSON.stringify(summary, null, 2), "utf8");
+        process.stdout.write(JSON.stringify(summary, null, 2) + "\n");
+    });
+}
+
+function parseArgs(argv) {
+    var parsed = {
+        docxPath: null,
+        outputDir: null,
+        title: null,
+        styleMap: null,
+        rootName: null,
+        maxFiles: 20,
+        noToc: false,
+        help: false
+    };
+
+    for (var index = 0; index < argv.length; index += 1) {
+        var argument = argv[index];
+        if (argument === "-h" || argument === "--help") {
+            parsed.help = true;
+        } else if (argument === "--no-toc") {
+            parsed.noToc = true;
+        } else if (argument === "--output-dir") {
+            parsed.outputDir = argv[++index];
+        } else if (argument === "--title") {
+            parsed.title = argv[++index];
+        } else if (argument === "--style-map") {
+            parsed.styleMap = argv[++index];
+        } else if (argument === "--root-name") {
+            parsed.rootName = argv[++index];
+        } else if (argument === "--max-files") {
+            parsed.maxFiles = parseInt(argv[++index], 10);
+        } else if (argument.charAt(0) === "-") {
+            throw new Error("Unknown option: " + argument);
+        } else if (!parsed.docxPath) {
+            parsed.docxPath = argument;
+        } else {
+            throw new Error("Unexpected positional argument: " + argument);
+        }
+    }
+
+    if (!isFinite(parsed.maxFiles) || parsed.maxFiles < 1) {
+        parsed.maxFiles = 20;
+    }
+    return parsed;
+}
+
+function pad(value, width) {
+    return String(value).padStart(width || 2, "0");
+}

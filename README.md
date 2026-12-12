@@ -96,6 +96,11 @@ For instance:
 
 Existing files will be overwritten if present.
 
+Images include numeric `width` and `height` attributes when the DOCX drawing
+or VML shape specifies display dimensions. DrawingML extents are converted
+from EMUs to CSS pixels; VML `width` and `height` styles are converted from
+their declared units.
+
 #### Styles
 
 A custom style map can be read from a file using `--style-map`.
@@ -109,6 +114,34 @@ Where `custom-style-map` looks something like:
     p[style-name='Aside Text'] => div.aside > p:fresh
 
 A description of the syntax for style maps can be found in the section ["Writing style maps"](#writing-style-maps).
+
+The default style map recognises the standard English heading names and
+style IDs, plus common Chinese and WPS heading names such as `标题 1`,
+`标题1`, `一级标题`, and `一级小标题`. When the public conversion API is
+used, paragraphs whose styles carry an `w:outlineLvl` level are also mapped
+to `h1`-`h6` even if the style name is not enumerated. Custom style maps
+still take precedence over the defaults.
+
+Pass `--toc` to the CLI, or set `toc: true` in `convertToHtml` options, to
+insert a nested `<nav class="mammoth-toc">` table of contents. Each heading
+receives a unique anchor ID and the TOC links to that ID.
+
+#### Report delivery
+
+For a report with many external images and a delivery limit on the number of
+files per package, use the bundled delivery command:
+
+    mammoth-report-delivery report.docx --output-dir=delivery --max-files=20
+
+It writes a standalone HTML report with a TOC and responsive image CSS, writes
+images under `staging/<report>/assets/`, and creates numbered ZIP packages
+under `delivery/packages/`. Each ZIP contains at most 20 files. The packages
+share one root directory layout and include `交付清单.json` with file sizes
+and SHA-256 hashes plus a short merge/readme file.
+
+The full-scale acceptance fixture and metrics can be run with:
+
+    npm run verify:report
 
 #### Markdown
 
@@ -391,6 +424,10 @@ Converts the source document to HTML.
     a string to prepend to any generated IDs,
     such as those used by bookmarks, footnotes and endnotes.
     Defaults to an empty string.
+
+  * `toc`: when true, insert a nested table of contents before the document body and add unique IDs to `h1`-`h6` headings.
+
+  * `recognizeSemanticHeadings`: enabled by the standard options used by `mammoth.convertToHtml`; maps unrecognized heading styles with a numeric `w:outlineLvl` level or common heading names/IDs to `h1`-`h6`.
 
   * `transformDocument`: if set,
     this function is applied to the document read from the docx file before the conversion to HTML.

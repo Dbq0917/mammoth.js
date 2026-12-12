@@ -43,11 +43,13 @@
     "./lib/docx/files.js": "./browser/docx/files.js"
   },
   "bin": {
-    "mammoth": "bin/mammoth"
+    "mammoth": "bin/mammoth",
+    "mammoth-report-delivery": "bin/mammoth-report-delivery"
   },
   "scripts": {
     "pretest": "eslint lib test",
     "test": "mocha 'test/**/*.tests.js'",
+    "verify:report": "node scripts/verify-report-delivery.js",
     "check-typescript": "tsc --noEmit lib/index.d.ts",
     "prepare": "make mammoth.browser.min.js"
   },
